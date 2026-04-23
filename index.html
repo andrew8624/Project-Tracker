@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Content - AI Initiative Tracker | Medbridge</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #F9FAFB; min-height: 100vh; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    select, input, textarea, button { font-family: inherit; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+const API = "https://script.google.com/macros/s/AKfycbyFLg7tBVJ4sPLOZYArbnAdXxTxcxk5sgLEgAPUQv4C-oMXztpyU-nCgVtetQbQmuGP/exec";
+
+const DEFAULT_EPICS = ["Course Development","HEP/PE Development","Pathways Development","Compliance/CPM Development"];
+const AI_TYPES = ["Skill","Artifact","Project","Portal","Automation"];
+const STATUSES = ["Backlog","In Progress","Piloting","Live","Paused"];
+const HORIZONS = ["Near-term","Mid-term","Long-term"];
+const AI_TYPE_DEFS = {
+  Skill: "A discrete capability a team member learns or adopts to use AI more effectively in their workflow.",
+  Artifact: "A reusable AI-powered output or tool built for repeated use across the team.",
+  Project: "A scoped initiative with a defined goal, timeline, and deliverable that meaningfully integrates AI.",
+  Portal: "An AI-powered interface or experience surfaced to end users, patients, or clinicians.",
+  Automation: "A process or workflow that runs autonomously using AI to reduce manual effort."
+};
+const STATUS_COLORS = {
+  "Backlog":     { bg:"#F3F4F6", text:"#6B7280", border:"#D1D5DB" },
+  "In Progress": { bg:"#EFF6FF", text:"#1D4ED8", border:"#BFDBFE" },
+  "Piloting":    { bg:"#FFF7ED", text:"#C2410C", border:"#FED7AA" },
+  "Live":        { bg:"#F0FDF4", text:"#15803D", border:"#BBF7D0" },
+  "Paused":      { bg:"#FDF4FF", text:"#7E22CE", border:"#E9D5FF" }
+};
+const HORIZON_COLORS = {
+  "Near-term": { bg:"#F0FDF4", text:"#15803D", border:"#BBF7D0" },
+  "Mid-term":  { bg:"#EFF6FF", text:"#1D4ED8", border:"#BFDBFE" },
+  "Long-term": { bg:"#FDF4FF", text:"#7E22CE", border:"#E9D5FF" }
+};
+const TYPE_COLORS = {
+  Skill:      { bg:"#FFF7ED", text:"#C2410C", border:"#FED7AA" },
+  Artifact:   { bg:"#EFF6FF", text:"#1D4ED8", border:"#BFDBFE" },
+  Project:    { bg:"#F0FDF4", text:"#15803D", border:"#BBF7D0" },
+  Portal:     { bg:"#FDF4FF", text:"#7E22CE", border:"#E9D5FF" },
+  Automation: { bg:"#F0F9FF", text:"#0369A1", border:"#BAE6FD" }
+};
+const HORIZON_ORDER = {"Near-term":0,"Mid-term":1,"Long-term":2};
+const STATUS_ORDER  = {"In Progress":0,"Piloting":1,"Live":2,"Backlog":3,"Paused":4};
+const COL_COUNT = 11;
+
+async function apiFetch() {
+  const res = await fetch(`${API}?action=getAll`);
+  return res.json();
+}
+async function apiSave(payload) {
+  await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain" },
+    body: JSON.stringify({ action: "saveAll", ...payload })
+  });
+}
+
+function Badge({ label, colorMap }) {
+  const c = colorMap[label] || { bg:"#F3F4F6", text:"#374151", border:"#D1D5DB" };
+  return <span style={{ background:c.bg, color:c.text, border:`1px solid ${c.border}`, borderRadius:6, padding:"2px 9px", fontSize:12, fontWeight:600, whiteSpace:"nowrap" }}>{label}</span>;
+}
+
+function Tooltip({ text, children }) {
+  const [show, setShow] = React.useState(false);
+  return (
+    <span style={{ position:"relative", display:"inline-block" }}>
+      <span onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)}>{children}</span>
+      {show && <div style={{ position:"absolute", bottom:"calc(100% + 6px)", left:0, background:"#1F2937", color:"#fff", borderRadius:8, padding:"10px 14px", fontSize:12, lineHeight:1.5, width:260, zIndex:200, boxShadow:"0 4px 16px rgba(0,0,0,0.18)" }}>{text}</div>}
+    </span>
+  );
+}
+
+function InlineEdit({ value, onSave, type="text", options=null, colorMap=null }) {
+  const [editing, setEditing] = React.useState(false);
+  const [val, setVal] = React.useState(value);
+  const ref = React.useRef();
+  React.useEffect(() => { if (editing && ref.current) ref.current.focus(); }, [editing]);
+  const commit = () => { onSave(val); setEditing(false); };
+  const cancel = () => { setVal(value); setEditing(false); };
+  if (!editing) {
+    if (options && colorMap) return <span onClick={() => setEditing(true)} style={{ cursor:"pointer" }}><Badge label={value} colorMap={colorMap} /></span>;
+    return <span onClick={() => setEditing(true)} style={{ cursor:"pointer", color:"#374151", display:"block", minWidth:60 }}>{value || <span style={{ color:"#D1D5DB" }}>—</span>}</span>;
+  }
+  if (options) return <select ref={ref} value={val} onChange={e => setVal(e.target.value)} onBlur={commit} style={{ border:"1px solid #6366F1", borderRadius:6, padding:"4px 8px", fontSize:12 }}>{options.map(o => <option key={o}>{o}</option>)}</select>;
+  if (type === "number") return <input ref={ref} type="number" min="0" value={val} onChange={e => setVal(e.target.value)} onBlur={commit} onKeyDown={e => { if(e.key==="Enter") commit(); if(e.key==="Escape") cancel(); }} style={{ border:"1px solid #6366F1", borderRadius:6, padding:"4px 8px", fontSize:12, width:60 }} />;
+  return <input ref={ref} type="text" value={val} onChange={e => setVal(e.target.value)} onBlur={commit} onKeyDown={e => { if(e.key==="Enter") commit(); if(e.key==="Escape") cancel(); }} style={{ border:"1px solid #6366F1", borderRadius:6, padding:"4px 8px", fontSize:12, width:"100%", minWidth:120 }} />;
+}
+
+function HeaderTitleEdit({ value, onSave, fontSize=15, color="#111827", inputWidth=200 }) {
+  const [editing, setEditing] = React.useState(false);
+  const [val, setVal] = React.useState(value);
+  const ref = React.useRef();
+  React.useEffect(() => { if (editing && ref.current) { ref.current.focus(); ref.current.select(); } }, [editing]);
+  const commit = () => { const t = val.trim(); if (t && t !== value) onSave(t); else setVal(value); setEditing(false); };
+  const cancel = () => { setVal(value); setEditing(false); };
+  if (!editing) return (
+    <span onClick={e => { e.stopPropagation(); setEditing(true); }} title="Click to rename"
+      style={{ fontWeight:700, fontSize, color, cursor:"text", borderBottom:"1px dashed transparent" }}
+      onMouseEnter={e => e.currentTarget.style.borderBottomColor="#9CA3AF"}
+      onMouseLeave={e => e.currentTarget.style.borderBottomColor="transparent"}>
+      {value}
+    </span>
+  );
+  return <input ref={ref} value={val} onChange={e => setVal(e.target.value)} onBlur={commit} onKeyDown={e => { if(e.key==="Enter") commit(); if(e.key==="Escape") cancel(); }} onClick={e => e.stopPropagation()} style={{ border:"1px solid #6366F1", borderRadius:6, padding:"3px 8px", fontSize, fontWeight:700, color, width:inputWidth, background:"#fff" }} />;
+}
+
+function GroupInlineEdit({ value, onSave, suggestions }) {
+  const [editing, setEditing] = React.useState(false);
+  const [val, setVal] = React.useState(value);
+  const ref = React.useRef();
+  const uid = React.useRef(`dl_${Math.random().toString(36).slice(2)}`).current;
+  React.useEffect(() => { if (editing && ref.current) ref.current.focus(); }, [editing]);
+  const commit = () => { onSave(val); setEditing(false); };
+  const cancel = () => { setVal(value); setEditing(false); };
+  if (!editing) return <span onClick={() => setEditing(true)} style={{ cursor:"pointer", color:val?"#374151":"#D1D5DB", display:"block", fontSize:12 }}>{val || "No group"}</span>;
+  return (<><datalist id={uid}>{suggestions.map(s => <option key={s} value={s} />)}</datalist><input ref={ref} list={uid} value={val} onChange={e => setVal(e.target.value)} onBlur={commit} onKeyDown={e => { if(e.key==="Enter") commit(); if(e.key==="Escape") cancel(); }} placeholder="Group name…" style={{ border:"1px solid #6366F1", borderRadius:6, padding:"4px 8px", fontSize:12, width:130 }} /></>);
+}
+
+function NotesCell({ value, onSave }) {
+  const [editing, setEditing] = React.useState(false);
+  const [val, setVal] = React.useState(value);
+  const ref = React.useRef();
+  React.useEffect(() => { if (editing && ref.current) ref.current.focus(); }, [editing]);
+  const commit = () => { onSave(val); setEditing(false); };
+  if (!editing) return <span onClick={() => setEditing(true)} style={{ cursor:"pointer", color:value?"#374151":"#D1D5DB", fontSize:12, display:"block", maxWidth:180, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{value || "Add note…"}</span>;
+  return <textarea ref={ref} value={val} onChange={e => setVal(e.target.value)} onBlur={commit} style={{ border:"1px solid #6366F1", borderRadius:6, padding:"6px 8px", fontSize:12, width:200, minHeight:70, resize:"vertical" }} />;
+}
+
+function QuickAddRow({ epic, group, groupSuggestions, onAdd }) {
+  const [row, setRow] = React.useState({ name:"", owner:"", type:"Skill", status:"Backlog", horizon:"Near-term", currentTime:"", projectedTime:"", notes:"", group:group||"" });
+  const uid = React.useRef(`dl_qa_${Math.random().toString(36).slice(2)}`).current;
+  const f = (k,v) => setRow(p => ({...p,[k]:v}));
+  const canSave = row.name.trim() && row.owner.trim();
+  const commit = () => {
+    if (!canSave) return;
+    onAdd({...row, epic, group:group!==undefined?group:row.group, currentTime:parseFloat(row.currentTime)||0, projectedTime:parseFloat(row.projectedTime)||0});
+    setRow(p => ({...p, name:"", owner:"", currentTime:"", projectedTime:"", notes:""}));
+  };
+  const inp = { border:"1px solid #E5E7EB", borderRadius:6, padding:"5px 8px", fontSize:12, width:"100%", boxSizing:"border-box", background:"#FAFAFA" };
+  return (
+    <tr style={{ background:"#FAFAFA", borderTop:"1px dashed #D1D5DB" }}>
+      <td style={{ padding:"7px 14px", minWidth:160 }}><input value={row.name} onChange={e=>f("name",e.target.value)} onKeyDown={e=>e.key==="Enter"&&commit()} placeholder="+ Add initiative…" style={{...inp,fontWeight:500}} /></td>
+      <td style={{ padding:"7px 14px", minWidth:110 }}><input value={row.owner} onChange={e=>f("owner",e.target.value)} onKeyDown={e=>e.key==="Enter"&&commit()} placeholder="Owner…" style={inp} /></td>
+      <td style={{ padding:"7px 14px" }}><select value={row.type} onChange={e=>f("type",e.target.value)} style={{...inp,cursor:"pointer"}}>{AI_TYPES.map(t=><option key={t}>{t}</option>)}</select></td>
+      <td style={{ padding:"7px 14px" }}><select value={row.status} onChange={e=>f("status",e.target.value)} style={{...inp,cursor:"pointer"}}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></td>
+      <td style={{ padding:"7px 14px" }}><select value={row.horizon} onChange={e=>f("horizon",e.target.value)} style={{...inp,cursor:"pointer"}}>{HORIZONS.map(h=><option key={h}>{h}</option>)}</select></td>
+      <td style={{ padding:"7px 14px", textAlign:"center" }}><input type="number" min="0" value={row.currentTime} onChange={e=>f("currentTime",e.target.value)} placeholder="—" style={{...inp,width:56,textAlign:"center"}} /></td>
+      <td style={{ padding:"7px 14px", textAlign:"center" }}><input type="number" min="0" value={row.projectedTime} onChange={e=>f("projectedTime",e.target.value)} placeholder="—" style={{...inp,width:56,textAlign:"center"}} /></td>
+      <td style={{ padding:"7px 14px", color:"#D1D5DB", textAlign:"center", fontSize:12 }}>—</td>
+      <td style={{ padding:"7px 14px", minWidth:160 }}><input value={row.notes} onChange={e=>f("notes",e.target.value)} onKeyDown={e=>e.key==="Enter"&&commit()} placeholder="Notes…" style={inp} /></td>
+      <td style={{ padding:"7px 14px" }}>
+        {group!==undefined
+          ? <span style={{fontSize:12,color:"#9CA3AF",fontStyle:"italic"}}>{group||"Ungrouped"}</span>
+          : (<><datalist id={uid}>{groupSuggestions.map(g=><option key={g} value={g}/>)}</datalist><input list={uid} value={row.group} onChange={e=>f("group",e.target.value)} placeholder="Group…" style={{...inp,width:110}} /></>)}
+      </td>
+      <td style={{ padding:"7px 14px" }}>
+        <button onClick={commit} disabled={!canSave} style={{ background:canSave?"#1D4ED8":"#E5E7EB", color:canSave?"#fff":"#9CA3AF", border:"none", borderRadius:6, padding:"5px 10px", fontSize:13, cursor:canSave?"pointer":"default", fontWeight:700 }}>↵</button>
+      </td>
+    </tr>
+  );
+}
+
+function InitiativeRow({ item, isLast, onUpdate, onDelete, groupSuggestions }) {
+  const savings = (item.currentTime||0) - (item.projectedTime||0);
+  return (
+    <tr style={{ borderBottom:isLast?"none":"1px solid #F3F4F6", background:"#fff" }}>
+      <td style={{ padding:"11px 14px", fontWeight:600, color:"#111827", minWidth:160 }}><InlineEdit value={item.name} onSave={v=>onUpdate(item.id,"name",v)} /></td>
+      <td style={{ padding:"11px 14px", minWidth:110 }}><InlineEdit value={item.owner} onSave={v=>onUpdate(item.id,"owner",v)} /></td>
+      <td style={{ padding:"11px 14px" }}><Tooltip text={AI_TYPE_DEFS[item.type]}><InlineEdit value={item.type} options={AI_TYPES} colorMap={TYPE_COLORS} onSave={v=>onUpdate(item.id,"type",v)} /></Tooltip></td>
+      <td style={{ padding:"11px 14px" }}><InlineEdit value={item.status} options={STATUSES} colorMap={STATUS_COLORS} onSave={v=>onUpdate(item.id,"status",v)} /></td>
+      <td style={{ padding:"11px 14px" }}><InlineEdit value={item.horizon} options={HORIZONS} colorMap={HORIZON_COLORS} onSave={v=>onUpdate(item.id,"horizon",v)} /></td>
+      <td style={{ padding:"11px 14px", textAlign:"center" }}><InlineEdit value={item.currentTime||""} type="number" onSave={v=>onUpdate(item.id,"currentTime",v)} /></td>
+      <td style={{ padding:"11px 14px", textAlign:"center" }}><InlineEdit value={item.projectedTime||""} type="number" onSave={v=>onUpdate(item.id,"projectedTime",v)} /></td>
+      <td style={{ padding:"11px 14px", textAlign:"center", fontWeight:700, color:savings>0?"#15803D":savings<0?"#DC2626":"#6B7280" }}>{(item.currentTime||item.projectedTime)?`${savings>0?"+":""}${savings}h`:"—"}</td>
+      <td style={{ padding:"11px 14px", minWidth:160 }}><NotesCell value={item.notes||""} onSave={v=>onUpdate(item.id,"notes",v)} /></td>
+      <td style={{ padding:"11px 14px", minWidth:120 }}><GroupInlineEdit value={item.group||""} onSave={v=>onUpdate(item.id,"group",v)} suggestions={groupSuggestions} /></td>
+      <td style={{ padding:"11px 14px" }}><button onClick={()=>onDelete(item.id)} style={{ background:"none", border:"none", color:"#D1D5DB", cursor:"pointer", fontSize:18, lineHeight:1 }}>×</button></td>
+    </tr>
+  );
+}
+
+function App() {
+  const [epicNames, setEpicNames]       = React.useState(DEFAULT_EPICS);
+  const [initiatives, setInitiatives]   = React.useState([]);
+  const [namedGroups, setNamedGroups]   = React.useState({});
+  const [collapsed, setCollapsed]       = React.useState({});
+  const [collapsedGroups, setCollapsedGroups] = React.useState({});
+  const [addingGroup, setAddingGroup]   = React.useState(null);
+  const [newGroupName, setNewGroupName] = React.useState("");
+  const [showModal, setShowModal]       = React.useState(false);
+  const [form, setForm] = React.useState({ name:"", owner:"", type:"Skill", status:"Backlog", horizon:"Near-term", epic:DEFAULT_EPICS[0], group:"", currentTime:"", projectedTime:"", notes:"" });
+  const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving]   = React.useState(false);
+  const [error, setError]     = React.useState(null);
+  const [filterEpic, setFilterEpic]       = React.useState("All");
+  const [filterHorizon, setFilterHorizon] = React.useState("All");
+  const [epicSearch, setEpicSearch]       = React.useState({});
+  const [sort, setSort] = React.useState({ key:null, dir:"asc" });
+  const newGroupRef = React.useRef();
+
+  React.useEffect(() => { loadData(); }, []);
+  React.useEffect(() => { if (addingGroup && newGroupRef.current) newGroupRef.current.focus(); }, [addingGroup]);
+
+  async function loadData() {
+    setLoading(true); setError(null);
+    try {
+      const data = await apiFetch();
+      setInitiatives(data.initiatives || []);
+      setNamedGroups(data.namedGroups || {});
+      setEpicNames(data.epicNames || DEFAULT_EPICS);
+    } catch(e) {
+      setError("Could not connect to Google Sheets. " + e.message);
+    }
+    setLoading(false);
+  }
+
+  async function persist(inits, groups, epics) {
+    setSaving(true);
+    try { await apiSave({ initiatives:inits, namedGroups:groups, epicNames:epics }); }
+    catch { setError("Save failed."); }
+    setSaving(false);
+  }
+
+  async function renameEpic(oldName, newName) {
+    if (!newName || newName === oldName) return;
+    const updatedEpics = epicNames.map(e => e===oldName?newName:e);
+    const updatedInits = initiatives.map(i => i.epic===oldName?{...i,epic:newName}:i);
+    const updatedGroups = {};
+    Object.keys(namedGroups).forEach(k => { updatedGroups[k===oldName?newName:k] = namedGroups[k]; });
+    setEpicNames(updatedEpics); setInitiatives(updatedInits); setNamedGroups(updatedGroups);
+    await persist(updatedInits, updatedGroups, updatedEpics);
+  }
+
+  async function renameGroup(epic, oldName, newName) {
+    if (!newName || newName === oldName) return;
+    const updatedGroups = {...namedGroups, [epic]:(namedGroups[epic]||[]).map(g=>g===oldName?newName:g)};
+    const updatedInits = initiatives.map(i=>i.epic===epic&&i.group===oldName?{...i,group:newName}:i);
+    setNamedGroups(updatedGroups); setInitiatives(updatedInits);
+    await persist(updatedInits, updatedGroups, epicNames);
+  }
+
+  async function addInitiative(data) {
+    const src = data || form;
+    if (!src.name.trim() || !src.owner.trim()) return;
+    const item = {...src, id:`i_${Date.now()}`, currentTime:parseFloat(src.currentTime)||0, projectedTime:parseFloat(src.projectedTime)||0};
+    const updated = [...initiatives, item];
+    setInitiatives(updated);
+    await persist(updated, namedGroups, epicNames);
+    if (!data) { setForm({name:"",owner:"",type:"Skill",status:"Backlog",horizon:"Near-term",epic:epicNames[0],group:"",currentTime:"",projectedTime:"",notes:""}); setShowModal(false); }
+  }
+
+  async function updateField(id, field, value) {
+    const updated = initiatives.map(i=>i.id===id?{...i,[field]:["currentTime","projectedTime"].includes(field)?(parseFloat(value)||0):value}:i);
+    setInitiatives(updated);
+    await persist(updated, namedGroups, epicNames);
+  }
+
+  async function deleteInitiative(id) {
+    if (!confirm("Delete this initiative?")) return;
+    const updated = initiatives.filter(i=>i.id!==id);
+    setInitiatives(updated);
+    await persist(updated, namedGroups, epicNames);
+  }
+
+  async function addGroup(epic) {
+    const name = newGroupName.trim();
+    if (!name) { setAddingGroup(null); setNewGroupName(""); return; }
+    const existing = namedGroups[epic]||[];
+    if (existing.includes(name)) { setAddingGroup(null); setNewGroupName(""); return; }
+    const updated = {...namedGroups, [epic]:[...existing, name]};
+    setNamedGroups(updated);
+    await persist(initiatives, updated, epicNames);
+    setAddingGroup(null); setNewGroupName("");
+  }
+
+  async function deleteGroup(epic, group) {
+    if (!confirm(`Remove "${group}"? Initiatives will become ungrouped.`)) return;
+    const updatedGroups = {...namedGroups, [epic]:(namedGroups[epic]||[]).filter(g=>g!==group)};
+    const updatedInits = initiatives.map(i=>i.epic===epic&&i.group===group?{...i,group:""}:i);
+    setNamedGroups(updatedGroups); setInitiatives(updatedInits);
+    await persist(updatedInits, updatedGroups, epicNames);
+  }
+
+  function exportCSV() {
+    const headers = ["Epic","Group","Initiative","Owner","AI Type","Status","Horizon","Current (hrs/mo)","Post-Impl (hrs/mo)","Savings (hrs/mo)","Notes"];
+    const rows = initiatives.map(i=>[i.epic,i.group||"",i.name,i.owner,i.type,i.status,i.horizon,i.currentTime||0,i.projectedTime||0,(i.currentTime||0)-(i.projectedTime||0),`"${(i.notes||"").replace(/"/g,'""')}"`]);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([[headers,...rows].map(r=>r.join(",")).join("\n")],{type:"text/csv"}));
+    a.download = "medbridge_ai_initiatives.csv"; a.click();
+  }
+
+  const toggleSort = k => setSort(s=>s.key===k?{key:k,dir:s.dir==="asc"?"desc":"asc"}:{key:k,dir:"asc"});
+  const sortItems = items => {
+    if (!sort.key) return items;
+    return [...items].sort((a,b) => {
+      let av,bv;
+      if (sort.key==="savings") { av=(a.currentTime||0)-(a.projectedTime||0); bv=(b.currentTime||0)-(b.projectedTime||0); }
+      else if (sort.key==="horizon") { av=HORIZON_ORDER[a.horizon]??99; bv=HORIZON_ORDER[b.horizon]??99; }
+      else if (sort.key==="status") { av=STATUS_ORDER[a.status]??99; bv=STATUS_ORDER[b.status]??99; }
+      else { av=a[sort.key]??""; bv=b[sort.key]??""; }
+      return (av<bv?-1:av>bv?1:0)*(sort.dir==="asc"?1:-1);
+    });
+  };
+
+  const filtered = initiatives.filter(i=>(filterEpic==="All"||i.epic===filterEpic)&&(filterHorizon==="All"||i.horizon===filterHorizon));
+  const totalSavings = initiatives.reduce((acc,i)=>acc+((i.currentTime||0)-(i.projectedTime||0)),0);
+
+  const SortTh = ({label,k}) => {
+    const active = sort.key===k;
+    return <th onClick={()=>toggleSort(k)} style={{ padding:"10px 14px", textAlign:"left", fontWeight:600, color:active?"#1D4ED8":"#6B7280", fontSize:12, borderBottom:"1px solid #E5E7EB", whiteSpace:"nowrap", cursor:"pointer", userSelect:"none" }}>{label} {active?(sort.dir==="asc"?"↑":"↓"):<span style={{color:"#D1D5DB"}}>↕</span>}</th>;
+  };
+
+  if (loading) return (
+    <div style={{ display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", height:"100vh", gap:12 }}>
+      <div style={{ width:32, height:32, border:"3px solid #E5E7EB", borderTopColor:"#1D4ED8", borderRadius:"50%", animation:"spin 0.8s linear infinite" }} />
+      <span style={{ color:"#6B7280", fontSize:14 }}>Loading from Google Sheets…</span>
+    </div>
+  );
+
+  if (error) return (
+    <div style={{ display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", height:"100vh", gap:12, padding:32 }}>
+      <div style={{ fontSize:32 }}>⚠️</div>
+      <div style={{ fontWeight:700, fontSize:16, color:"#111827" }}>Connection Error</div>
+      <div style={{ color:"#6B7280", fontSize:13, textAlign:"center", maxWidth:400 }}>{error}</div>
+      <button onClick={loadData} style={{ background:"#1D4ED8", color:"#fff", border:"none", borderRadius:8, padding:"10px 20px", fontWeight:600, fontSize:14, cursor:"pointer", marginTop:8 }}>Retry</button>
+    </div>
+  );
+
+  return (
+    <div style={{ background:"#F9FAFB", minHeight:"100vh", paddingBottom:60 }}>
+      <div style={{ background:"#fff", borderBottom:"1px solid #E5E7EB", padding:"20px 28px", display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
+        <div>
+          <div style={{ fontSize:11, fontWeight:700, letterSpacing:"0.08em", color:"#9CA3AF", textTransform:"uppercase", marginBottom:2 }}>Medbridge</div>
+          <div style={{ fontSize:22, fontWeight:700, color:"#111827" }}>Content - AI Initiative Tracker</div>
+        </div>
+        <div style={{ display:"flex", gap:10, alignItems:"center", flexWrap:"wrap" }}>
+          {saving && <span style={{ fontSize:12, color:"#9CA3AF" }}>Saving…</span>}
+          <button onClick={loadData} style={{ background:"#fff", color:"#6B7280", border:"1px solid #D1D5DB", borderRadius:8, padding:"9px 14px", fontWeight:600, fontSize:13, cursor:"pointer" }}>↻ Refresh</button>
+          <button onClick={exportCSV} style={{ background:"#fff", color:"#374151", border:"1px solid #D1D5DB", borderRadius:8, padding:"9px 16px", fontWeight:600, fontSize:13, cursor:"pointer" }}>↓ Export CSV</button>
+          <button onClick={()=>setShowModal(true)} style={{ background:"#1D4ED8", color:"#fff", border:"none", borderRadius:8, padding:"10px 20px", fontWeight:600, fontSize:14, cursor:"pointer" }}>+ Add Initiative</button>
+        </div>
+      </div>
+
+      <div style={{ display:"flex", gap:14, padding:"20px 28px", flexWrap:"wrap" }}>
+        {[{label:"Total Initiatives",value:initiatives.length},{label:"Live",value:initiatives.filter(i=>i.status==="Live").length},{label:"In Progress / Piloting",value:initiatives.filter(i=>["In Progress","Piloting"].includes(i.status)).length},{label:"Est. Monthly Hours Saved",value:`${totalSavings}h`}].map(s=>(
+          <div key={s.label} style={{ background:"#fff", border:"1px solid #E5E7EB", borderRadius:10, padding:"14px 22px", flex:"1 1 130px" }}>
+            <div style={{ fontSize:22, fontWeight:700, color:"#111827" }}>{s.value}</div>
+            <div style={{ fontSize:12, color:"#6B7280", marginTop:2 }}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display:"flex", gap:10, padding:"0 28px 18px", flexWrap:"wrap", alignItems:"center" }}>
+        <span style={{ fontSize:13, color:"#6B7280", fontWeight:500 }}>Filter:</span>
+        <select value={filterEpic} onChange={e=>setFilterEpic(e.target.value)} style={{ border:"1px solid #D1D5DB", borderRadius:7, padding:"6px 12px", fontSize:13, background:"#fff", cursor:"pointer" }}>
+          <option value="All">All Epics</option>
+          {epicNames.map(e=><option key={e}>{e}</option>)}
+        </select>
+        <select value={filterHorizon} onChange={e=>setFilterHorizon(e.target.value)} style={{ border:"1px solid #D1D5DB", borderRadius:7, padding:"6px 12px", fontSize:13, background:"#fff", cursor:"pointer" }}>
+          <option value="All">All Horizons</option>
+          {HORIZONS.map(h=><option key={h}>{h}</option>)}
+        </select>
+      </div>
+
+      <div style={{ padding:"0 28px", display:"flex", flexDirection:"column", gap:20 }}>
+        {epicNames.map(epic => {
+          const search = (epicSearch[epic]||"").toLowerCase();
+          const epicItems = filtered.filter(i=>i.epic===epic).filter(i=>!search||[i.name,i.owner,i.type,i.status,i.horizon,i.group,i.notes].some(v=>(v||"").toLowerCase().includes(search)));
+          const isCollapsed = collapsed[epic];
+          const named = namedGroups[epic]||[];
+          const fromInits = [...new Set(initiatives.filter(i=>i.epic===epic&&i.group).map(i=>i.group))];
+          const allGroups = [...new Set([...named,...fromInits])];
+          const ungrouped = sortItems(epicItems.filter(i=>!i.group));
+          return (
+            <div key={epic} style={{ background:"#fff", border:"1px solid #E5E7EB", borderRadius:12, overflow:"hidden" }}>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"15px 22px", background:"#F9FAFB", borderBottom:isCollapsed?"none":"1px solid #E5E7EB" }}>
+                <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                  <HeaderTitleEdit value={epic} onSave={n=>renameEpic(epic,n)} fontSize={15} color="#111827" inputWidth={220} />
+                  <span style={{ background:"#E5E7EB", color:"#6B7280", borderRadius:20, padding:"2px 10px", fontSize:12, fontWeight:600 }}>{epicItems.length}</span>
+                </div>
+                <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                  {addingGroup===epic?(
+                    <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+                      <input ref={newGroupRef} value={newGroupName} onChange={e=>setNewGroupName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addGroup(epic);if(e.key==="Escape"){setAddingGroup(null);setNewGroupName("");}}} placeholder="Sub-group name…" style={{ border:"1px solid #6366F1", borderRadius:7, padding:"5px 10px", fontSize:12, width:160 }} />
+                      <button onClick={()=>addGroup(epic)} style={{ background:"#1D4ED8", color:"#fff", border:"none", borderRadius:6, padding:"5px 10px", fontSize:12, fontWeight:700, cursor:"pointer" }}>Add</button>
+                      <button onClick={()=>{setAddingGroup(null);setNewGroupName("");}} style={{ background:"#F3F4F6", color:"#6B7280", border:"none", borderRadius:6, padding:"5px 8px", fontSize:12, cursor:"pointer" }}>✕</button>
+                    </div>
+                  ):(
+                    <button onClick={()=>setAddingGroup(epic)} style={{ background:"#fff", color:"#1D4ED8", border:"1px solid #BFDBFE", borderRadius:7, padding:"5px 12px", fontSize:12, fontWeight:600, cursor:"pointer" }}>+ Sub-group</button>
+                  )}
+                  <input value={epicSearch[epic]||""} onChange={e=>setEpicSearch(p=>({...p,[epic]:e.target.value}))} placeholder="Search…" style={{ border:"1px solid #D1D5DB", borderRadius:7, padding:"5px 11px", fontSize:12, width:150, background:"#fff" }} />
+                  <span onClick={()=>setCollapsed(p=>({...p,[epic]:!p[epic]}))} style={{ color:"#9CA3AF", fontSize:16,
